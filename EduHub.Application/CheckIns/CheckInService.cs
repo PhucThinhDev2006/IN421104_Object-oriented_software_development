@@ -11,7 +11,6 @@ public interface IQrTokenService
 {
     /// <summary>Tạo payload QR (HMAC) chứa eventId + issuedAt, sống 15 phút.</summary>
     QrPayload Generate(Guid eventId);
-
     /// <summary>Kiểm tra chữ ký + hạn; trả eventId trong payload nếu hợp lệ.</summary>
     QrValidation Validate(string payload, out Guid eventId);
 }
@@ -32,40 +31,27 @@ public class CheckInService(IQrTokenService qr, ICheckInRepository repo, TimePro
 {
     public QrPayload GenerateQr(Guid eventId) => qr.Generate(eventId);
 
-    public async Task<CheckInResult> CheckInAsync(
-        Guid memberId, Guid eventId, string qrPayload, CancellationToken ct = default)
+    public async Task<CheckInResult> CheckInAsync(Guid memberId, Guid eventId, string qrPayload, CancellationToken ct = default)
     {
         if (!await repo.EventExistsAsync(eventId, ct))
-        {
-            return new CheckInResult(CheckInOutcome.EventNotFound);
-        }
+            return new(CheckInOutcome.EventNotFound);
 
-        var check = qr.Validate(qrPayload, out var qrEventId);
-        if (check == QrValidation.Expired)
-        {
-            return new CheckInResult(CheckInOutcome.ExpiredQr);
-        }
+        // 1. Chữ ký đúng, chưa hết hạn, và QR thuộc đúng sự kiện này
+        var check = qr.Validate(qrPayload, out var payloadEventId);
+        if (check == QrValidation.Expired) return new(CheckInOutcome.ExpiredQr);
+        if (check != QrValidation.Valid || payloadEventId != eventId) return new(CheckInOutcome.InvalidQr);
 
-        if (check != QrValidation.Valid || qrEventId != eventId)
-        {
-            return new CheckInResult(CheckInOutcome.InvalidQr);
-        }
+        // 2. Member phải đã đăng ký (và chưa huỷ) sự kiện
+        var reg = await repo.FindRegistrationAsync(memberId, eventId, ct);
+        if (reg is null || reg.Status == "Cancelled") return new(CheckInOutcome.NotRegistered);
 
-        var registration = await repo.FindRegistrationAsync(memberId, eventId, ct);
-        if (registration is null || registration.Status == "Cancelled")
-        {
-            return new CheckInResult(CheckInOutcome.NotRegistered);
-        }
+        // 3. Chống check-in trùng
+        if (await repo.CheckInExistsAsync(reg.Id, ct)) return new(CheckInOutcome.AlreadyCheckedIn);
 
-        if (await repo.CheckInExistsAsync(registration.Id, ct))
-        {
-            return new CheckInResult(CheckInOutcome.AlreadyCheckedIn);
-        }
-
-        var checkIn = CheckIn.CreateForRegistration(registration.Id);
+        // 4. Tạo bản ghi CheckIn
+        var checkIn = CheckIn.CreateForRegistration(reg.Id);
         checkIn.Verify(clock.GetUtcNow().UtcDateTime);
         await repo.AddAsync(checkIn, ct);
-
-        return new CheckInResult(CheckInOutcome.Success, checkIn.CheckedInAt);
+        return new(CheckInOutcome.Success, checkIn.CheckedInAt);
     }
 }
