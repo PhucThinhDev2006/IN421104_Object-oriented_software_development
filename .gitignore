@@ -5,4 +5,4 @@ obj/
 *.suo
 .idea/
 *.DS_Store
-club-log.txt
+club-log.txt.env
