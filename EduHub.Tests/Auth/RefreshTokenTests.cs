@@ -8,73 +8,75 @@ namespace EduHub.Tests.Auth;
 
 public class RefreshTokenTests
 {
-    private static (LoginCommandHandler Login, RefreshCommandHandler Refresh, InMemoryRefreshTokenStore Store, ManualClock Clock)
-        CreateSut()
-    {
-        var account = TestAccounts.Member();
-        var clock = new ManualClock(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero));
-        var store = new InMemoryRefreshTokenStore();
+    private readonly ManualClock _clock = new(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero));
+    private readonly InMemoryRefreshTokenStore _store = new();
+    private readonly Account _account = TestAccounts.Member();
+    private readonly RefreshCommandHandler _refresh;
+    private readonly LoginCommandHandler _login;
 
-        var accounts = new Mock<IAccountRepository>();
-        accounts.Setup(r => r.FindByEmailAsync(account.Email, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(account);
-        accounts.Setup(r => r.FindByIdAsync(account.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(account);
+    public RefreshTokenTests()
+    {
+        var repo = new Mock<IAccountRepository>();
+        repo.Setup(r => r.FindByEmailAsync(_account.Email, It.IsAny<CancellationToken>())).ReturnsAsync(_account);
+        repo.Setup(r => r.FindByIdAsync(_account.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_account);
 
         var hasher = new Mock<IPasswordHasher>();
         hasher.Setup(h => h.Verify(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
 
         var tokens = new Mock<ITokenService>();
-        tokens.SetupGet(t => t.ExpiresInSeconds).Returns(3600);
-        tokens.SetupGet(t => t.RefreshTokenDays).Returns(7);
-        tokens.Setup(t => t.GenerateAccessToken(account)).Returns("jwt-token");
+        tokens.Setup(t => t.ExpiresInSeconds).Returns(3600);
+        tokens.Setup(t => t.RefreshTokenDays).Returns(7);
+        tokens.Setup(t => t.GenerateAccessToken(It.IsAny<Account>())).Returns(() => "jwt-" + Guid.NewGuid());
 
-        var login = new LoginCommandHandler(accounts.Object, hasher.Object, tokens.Object, store, clock);
-        var refresh = new RefreshCommandHandler(accounts.Object, tokens.Object, store, clock);
-        return (login, refresh, store, clock);
+        _login = new LoginCommandHandler(repo.Object, hasher.Object, tokens.Object, _store, _clock);
+        _refresh = new RefreshCommandHandler(repo.Object, tokens.Object, _store, _clock);
     }
+
+    private async Task<string> LoginAsync() =>
+        (await _login.HandleAsync(new LoginCommand(_account.Email, "pw"))).RefreshToken;
 
     [Fact]
     public async Task Refresh_WithValidToken_ReturnsNewPairAndRevokesOld()
     {
-        // Arrange
-        var (login, refresh, store, _) = CreateSut();
-        var first = await login.HandleAsync(new LoginCommand("an@eduhub.local", "Member@123"));
-        var oldHash = RefreshTokens.Hash(first.RefreshToken);
+        var first = await LoginAsync();
 
-        // Act
-        var second = await refresh.HandleAsync(new RefreshCommand(first.RefreshToken));
+        var second = await _refresh.HandleAsync(new RefreshCommand(first));
 
-        // Assert
-        Assert.NotEqual(first.RefreshToken, second.RefreshToken);
-        Assert.True(store.Tokens.First(t => t.TokenHash == oldHash).IsRevoked);
+        Assert.NotEqual(first, second.RefreshToken);
+        Assert.True(_store.Tokens.Single(t => t.TokenHash == RefreshTokens.Hash(first)).IsRevoked);
     }
 
     [Fact]
     public async Task Refresh_ReusingOldToken_RevokesWholeSession()
     {
-        // Arrange
-        var (login, refresh, _, _) = CreateSut();
-        var first = await login.HandleAsync(new LoginCommand("an@eduhub.local", "Member@123"));
-        var second = await refresh.HandleAsync(new RefreshCommand(first.RefreshToken));
+        var first = await LoginAsync();
+        var second = await _refresh.HandleAsync(new RefreshCommand(first));
 
-        // Act & Assert: dùng lại token cũ A -> 401 và thu hồi luôn B
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => refresh.HandleAsync(new RefreshCommand(first.RefreshToken)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => refresh.HandleAsync(new RefreshCommand(second.RefreshToken)));
+        // Token cũ bị dùng lại => bị từ chối, và token mới cũng bị thu hồi
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _refresh.HandleAsync(new RefreshCommand(first)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _refresh.HandleAsync(new RefreshCommand(second.RefreshToken)));
     }
 
     [Fact]
     public async Task Refresh_AfterExpiry_IsRejected()
     {
-        // Arrange
-        var (login, refresh, _, clock) = CreateSut();
-        var first = await login.HandleAsync(new LoginCommand("an@eduhub.local", "Member@123"));
-        clock.Advance(TimeSpan.FromDays(8));
+        var token = await LoginAsync();
+        _clock.Advance(TimeSpan.FromDays(8));
 
-        // Act & Assert
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => refresh.HandleAsync(new RefreshCommand(first.RefreshToken)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _refresh.HandleAsync(new RefreshCommand(token)));
+    }
+
+    [Fact]
+    public async Task Refresh_WithUnknownToken_IsRejected() =>
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _refresh.HandleAsync(new RefreshCommand("khong-co-that")));
+
+    [Fact]
+    public async Task Logout_RevokesRefreshToken()
+    {
+        var token = await LoginAsync();
+
+        await _refresh.LogoutAsync(new RefreshCommand(token));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _refresh.HandleAsync(new RefreshCommand(token)));
     }
 }

@@ -5,7 +5,7 @@ using Konscious.Security.Cryptography;
 
 namespace EduHub.Infrastructure.Auth;
 
-/// <summary>Băm mật khẩu bằng Argon2id (khuyến nghị của OWASP).</summary>
+/// <summary>Argon2id password hasher — OWASP recommendation 2023+.</summary>
 public class Argon2PasswordHasher : IPasswordHasher
 {
     private const int SaltSize = 16;          // 16 byte salt ngẫu nhiên mỗi lần Hash
@@ -22,34 +22,22 @@ public class Argon2PasswordHasher : IPasswordHasher
         return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
     }
 
-    /// <summary>Kiểm tra mật khẩu với chuỗi hash Argon2id đã lưu bằng so sánh thời gian hằng số.</summary>
     public bool Verify(string password, string hash)
     {
-        if (string.IsNullOrEmpty(hash))
-        {
-            return false;
-        }
-
         var parts = hash.Split(':');
-        if (parts.Length != 2)
-        {
-            return false;
-        }
-
-        byte[] salt;
-        byte[] expected;
+        if (parts.Length != 2) return false;
         try
         {
-            salt = Convert.FromBase64String(parts[0]);
-            expected = Convert.FromBase64String(parts[1]);
+            var salt = Convert.FromBase64String(parts[0]);
+            var expected = Convert.FromBase64String(parts[1]);
+            var actual = Compute(password, salt);
+            // So sánh thời gian hằng số — chống timing attack
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
         }
         catch (FormatException)
         {
             return false;
         }
-
-        var actual = Compute(password, salt);
-        return CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
     private static byte[] Compute(string password, byte[] salt)
@@ -61,7 +49,6 @@ public class Argon2PasswordHasher : IPasswordHasher
             Iterations = Iterations,
             DegreeOfParallelism = Parallelism
         };
-
         return argon2.GetBytes(HashSize);
     }
 }

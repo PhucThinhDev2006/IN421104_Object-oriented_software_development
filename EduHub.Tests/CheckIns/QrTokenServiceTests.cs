@@ -10,62 +10,59 @@ public class QrTokenServiceTests
 {
     private readonly ManualClock _clock = new(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero));
 
-    private QrTokenService CreateService()
-    {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["QrSettings:Secret"] = "test-qr-secret-key-at-least-32-bytes-long!"
-            })
-            .Build();
-
-        return new QrTokenService(config, _clock);
-    }
+    private QrTokenService Build(string secret = "bi-mat-dung-de-ky-qr-it-nhat-32-ky-tu-1234") =>
+        new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["QrSettings:Secret"] = secret }).Build(), _clock);
 
     [Fact]
     public void Validate_FreshToken_IsValidAndReturnsEventId()
     {
-        // Arrange
-        var service = CreateService();
+        var qr = Build();
         var eventId = Guid.NewGuid();
-        var qr = service.Generate(eventId);
 
-        // Act
-        var result = service.Validate(qr.Payload, out var parsedEventId);
+        var payload = qr.Generate(eventId);
 
-        // Assert
-        Assert.Equal(QrValidation.Valid, result);
-        Assert.Equal(eventId, parsedEventId);
+        Assert.Equal(QrValidation.Valid, qr.Validate(payload.Payload, out var got));
+        Assert.Equal(eventId, got);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddMinutes(15), payload.ExpiresAt);
     }
 
     [Fact]
     public void Validate_After15Minutes_IsExpired()
     {
-        // Arrange
-        var service = CreateService();
-        var qr = service.Generate(Guid.NewGuid());
+        var qr = Build();
+        var payload = qr.Generate(Guid.NewGuid());
+
         _clock.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(1));
 
-        // Act
-        var result = service.Validate(qr.Payload, out _);
-
-        // Assert
-        Assert.Equal(QrValidation.Expired, result);
+        Assert.Equal(QrValidation.Expired, qr.Validate(payload.Payload, out _));
     }
 
     [Fact]
     public void Validate_TamperedBody_IsInvalid()
     {
-        // Arrange
-        var service = CreateService();
-        var qr1 = service.Generate(Guid.NewGuid());
-        var qr2 = service.Generate(Guid.NewGuid());
-        var tampered = $"{qr1.Payload.Split('.')[0]}.{qr2.Payload.Split('.')[1]}";
+        var qr = Build();
+        var real = qr.Generate(Guid.NewGuid()).Payload;
+        var forged = qr.Generate(Guid.NewGuid()).Payload;
 
-        // Act
-        var result = service.Validate(tampered, out _);
+        // Ghép phần nội dung của QR khác với chữ ký của QR này => chữ ký không khớp
+        var tampered = forged.Split('.')[0] + "." + real.Split('.')[1];
 
-        // Assert
-        Assert.Equal(QrValidation.Invalid, result);
+        Assert.Equal(QrValidation.Invalid, qr.Validate(tampered, out _));
     }
+
+    [Fact]
+    public void Validate_SignedWithOtherSecret_IsInvalid()
+    {
+        var payload = Build("mot-bi-mat-khac-hoan-toan-it-nhat-32-ky-tu-99").Generate(Guid.NewGuid());
+
+        Assert.Equal(QrValidation.Invalid, Build().Validate(payload.Payload, out _));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc.def")]
+    [InlineData("khong-co-dau-cham")]
+    [InlineData("a.b.c")]
+    public void Validate_Garbage_IsInvalid(string garbage) =>
+        Assert.Equal(QrValidation.Invalid, Build().Validate(garbage, out _));
 }

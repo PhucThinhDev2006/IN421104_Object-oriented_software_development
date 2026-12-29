@@ -8,23 +8,16 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace EduHub.Infrastructure.Auth;
 
-/// <summary>Sinh JWT access token ký HMAC-SHA256 chứa sub, email, jti, role và claim riêng.</summary>
 public class JwtTokenService(IConfiguration config, TimeProvider clock) : ITokenService
 {
     public int ExpiresInSeconds => (int.TryParse(config["JwtSettings:ExpiryMinutes"], out var m) ? m : 60) * 60;
     public int RefreshTokenDays => int.TryParse(config["JwtSettings:RefreshTokenDays"], out var d) ? d : 7;
 
-    /// <inheritdoc />
     public string GenerateAccessToken(Account account)
     {
         var secret = config["JwtSettings:Secret"];
         if (string.IsNullOrEmpty(secret) || Encoding.UTF8.GetByteCount(secret) < 32)
-        {
-            throw new InvalidOperationException("JwtSettings:Secret phải dài tối thiểu 32 byte.");
-        }
-
-        var issuer = config["JwtSettings:Issuer"];
-        var audience = config["JwtSettings:Audience"];
+            throw new InvalidOperationException("JwtSettings:Secret phải >= 32 bytes (256-bit).");
 
         var claims = new List<Claim>
         {
@@ -35,17 +28,15 @@ public class JwtTokenService(IConfiguration config, TimeProvider clock) : IToken
         claims.AddRange(account.Roles.Select(r => new Claim("role", r)));
         claims.AddRange(account.Claims.Select(c => new Claim(c.Type, c.Value)));
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
-        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var now = clock.GetUtcNow().UtcDateTime;
-
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var token = new JwtSecurityToken(
-            issuer: issuer,
-            audience: audience,
+            issuer: config["JwtSettings:Issuer"],
+            audience: config["JwtSettings:Audience"],
             claims: claims,
             notBefore: now,
             expires: now.AddSeconds(ExpiresInSeconds),
-            signingCredentials: credentials);
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
