@@ -1,66 +1,122 @@
-# EduHub — Ch01: Phân tích yêu cầu và Domain Modeling
+# EduHub Ch02: Refactoring với SOLID và Design Patterns
 
-Bài tập Chương 1 học phần **IN4211 · Phát triển phần mềm hướng đối tượng** (HĐ1.3 — CLO1, CLO4, CLO5).
+Dự án xuyên suốt **EduHub** của học phần **IN4211 · Phát triển phần mềm hướng đối tượng**.
 
 - **Sinh viên:** Nguyễn Huỳnh Phúc Thịnh
 - **MSSV:** `0024417329`
-- **Nhánh nộp bài:** `ch01/0024417329`
-- **Nền tảng:** .NET 10 (`net10.0`), C#, Nullable enabled
+- **Nhánh hiện tại:** `feature/solid-refactor` (Ch02)
+- **Nền tảng:** .NET 10 (`net10.0`), C#, xUnit, Nullable enabled
 
-## Thiết kế domain (5 class chính)
+## Phân tích SOLID (tóm tắt)
 
-Tất cả entity đều tuân thủ **đóng gói (Encapsulation)**: thuộc tính dùng `private set`, constructor `private`, khởi tạo thông qua static factory `Create(...)` có kiểm tra dữ liệu, không dùng magic string (dùng hằng số `RegistrationStatus` và `CheckInMethod`).
+Chi tiết đầy đủ kèm số dòng dẫn chiếu nằm tại [docs/solid-analysis.md](docs/solid-analysis.md).
 
-| Class | Vai trò | Thuộc tính chính | Luật nghiệp vụ & hành vi |
-|---|---|---|---|
-| `Member` | Thành viên sinh viên | `Id`, `Name`, `Email`, `StudentCode`, `JoinedAt` | `Create()` kiểm tên/MSSV không trống, email chứa `'@'` (trim + chữ thường); `IsActive()`, `ToString()` |
-| `Club` | Câu lạc bộ sinh viên | `Id`, `Name`, `Description`, `CreatedAt`, `Members` (`IReadOnlyList<Member>`) | `Create()` kiểm tên không trống; `AddMember()` chặn `null` và trùng `Id`; `MemberCount()` |
-| `Event` | Sự kiện do CLB tổ chức | `Id`, `ClubId` (FK), `Title`, `Date`, `Capacity`, `IsOnline` | `Create()` kiểm tiêu đề không trống (`ArgumentException`), `capacity > 0` (`ArgumentOutOfRangeException`); `HasCapacity()` kiểm `< Capacity` |
-| `Registration` | Phiếu đăng ký (bảng nối M:N) | `Id`, `MemberId` (FK), `EventId` (FK), `RegisteredAt`, `Status` | Dùng hằng số `RegistrationStatus` (`Pending`, `Confirmed`, `Cancelled`); `Confirm()` chỉ từ `Pending`; `Cancel()` chặn khi đã `Cancelled` |
-| `CheckIn` | Điểm danh thực tế (1–1) | `Id`, `RegistrationId` (FK), `CheckedInAt`, `Method` | Dùng hằng số `CheckInMethod` (`Manual`, `QrCode`); `Create()` chỉ cho phép khi `Registration.Status == Confirmed` và chỉ lưu `registration.Id`; `Summary()` |
+| Vi phạm trong `ClubManager` | Nguyên tắc | Hướng đã refactor |
+|---|---|---|
+| `CreateClub` vừa validate, lưu, ghi log, gửi thông báo | **SRP** | Validate về `Club.Create()`, tách `IClubRepository`, `IAppLogger`, `INotificationService`, `ClubService` |
+| Chuỗi `if/else` theo `@gmail.com`, `@yahoo.com` | **OCP** | Tách `INotificationService` và `NotificationServiceFactory` |
+| Gọi thẳng `File.AppendAllText` và `Console.WriteLine` | **DIP** | Tiêm interface qua constructor; chỉ `Program.cs` (Composition Root) gọi `new` |
+| `CreateEvent` tự duyệt danh sách gửi email | **SRP + OCP** | Tách `EventService` và áp dụng `IEventObserver` |
+| `PrintClubReport` gắn cứng Console và ghi file log | **SRP + OCP** | Tách `ReportService` và áp dụng `IReportStrategy` |
+| God class ôm mọi chức năng, `GetAllClubs()` lộ `List<Club>` | **ISP + Encapsulation** | Chia nhỏ service/repository, trả `IReadOnlyList<Club>` |
 
-## Tài liệu phân tích & thiết kế
+## Sơ đồ lớp (bốn Design Pattern)
 
-- [User Stories (7 story, 3 vai trò)](docs/user-stories.md)
-- [Sơ đồ lớp sơ bộ (Mermaid)](docs/class-diagram.md)
+```mermaid
+classDiagram
+    %% Factory
+    class INotificationService {
+        <<interface>>
+        +Send(to, message) void
+    }
+    class EmailNotificationService
+    class SmsNotificationService
+    class SlackNotificationService
+    class INotificationServiceFactory {
+        <<interface>>
+        +Create(channel) INotificationService
+    }
+    class NotificationServiceFactory
+    INotificationService <|.. EmailNotificationService
+    INotificationService <|.. SmsNotificationService
+    INotificationService <|.. SlackNotificationService
+    INotificationServiceFactory <|.. NotificationServiceFactory
+    NotificationServiceFactory ..> INotificationService : creates
 
-## Cấu trúc dự án
+    %% Decorator
+    class IClubRepository {
+        <<interface>>
+        +Add(club) void
+        +GetAll() IReadOnlyList~Club~
+        +GetById(id) Club?
+    }
+    class InMemoryClubRepository
+    class LoggingClubRepository {
+        -IClubRepository _inner
+        -IAppLogger _logger
+    }
+    IClubRepository <|.. InMemoryClubRepository
+    IClubRepository <|.. LoggingClubRepository
+    LoggingClubRepository o-- IClubRepository : wraps
 
-```text
-├── Ch01.Console.sln
-├── Ch01.Console/
-│   ├── Ch01.Console.csproj
-│   ├── Program.cs
-│   └── Domain/
-│       ├── Member.cs
-│       ├── Club.cs
-│       ├── Event.cs
-│       ├── Registration.cs
-│       └── CheckIn.cs
-├── docs/
-│   ├── user-stories.md
-│   └── class-diagram.md
-└── README.md
+    %% Strategy
+    class IReportStrategy {
+        <<interface>>
+        +Name string
+        +Render(stats) string
+    }
+    class ConsoleReportStrategy
+    class CsvReportStrategy
+    class ReportService {
+        +CollectStats() IReadOnlyList~ClubStat~
+        +Generate(strategy) string
+    }
+    IReportStrategy <|.. ConsoleReportStrategy
+    IReportStrategy <|.. CsvReportStrategy
+    ReportService ..> IReportStrategy : uses
+
+    %% Observer
+    class IEventObserver {
+        <<interface>>
+        +OnEventCreated(ev, club) void
+    }
+    class LogNotifier
+    class EmailNotifier
+    class EventService {
+        -List~IEventObserver~ _observers
+        +Subscribe(observer) void
+        +Unsubscribe(observer) void
+        +CreateEvent(clubId, title, date) Event
+    }
+    IEventObserver <|.. LogNotifier
+    IEventObserver <|.. EmailNotifier
+    EventService o-- IEventObserver : notifies
 ```
 
-## Cách build và chạy
+## Vì sao chọn bốn pattern cho EduHub
+
+- **Factory (`NotificationServiceFactory`):** Trước khi refactor, `ClubManager.CreateClub` rẽ nhánh cứng `if/else` theo đuôi email. Factory gom toàn bộ quyết định khởi tạo kênh thông báo (`Email`, `Sms`, `Slack`) vào một nơi duy nhất; thêm kênh mới không phải sửa `ClubService`.
+- **Decorator (`LoggingClubRepository`):** EduHub cần ghi log mọi lần đọc/ghi dữ liệu CLB nhưng không muốn trộn logic log vào `InMemoryClubRepository` (hoặc `EfClubRepository` ở Chương 4). Bọc qua `IClubRepository` giúp bật/tắt log chỉ bằng một dòng ở `Program.cs`.
+- **Strategy (`IReportStrategy`):** Ban CLB cần xem cùng một bộ số liệu thống kê dưới nhiều định dạng (`Console`, `CSV`). Strategy tách phần định dạng khỏi `ReportService` để dễ bổ sung `JSON`/`PDF` sau này mà không sửa code tính thống kê (đúng OCP).
+- **Observer (`IEventObserver`):** Khi tạo sự kiện mới, hệ thống cần báo cho nhiều bên (ghi log, gửi email cho thành viên, sau này có thể thêm SMS/Slack). Observer thay vòng lặp gửi email cứng trong `CreateEvent`, cho phép đăng ký/hủy người nghe linh hoạt lúc chạy.
+
+## Cách chạy
 
 ```bash
-dotnet build Ch01.Console.sln
-dotnet run --project Ch01.Console
+dotnet build Ch02.Refactor.sln
+dotnet run --project Ch02.Refactor
 ```
 
-## Kết quả chạy demo
+## Cách test
 
-![Kết quả chạy demo Ch01](docs/demo-ch01.png)
+```bash
+dotnet test Ch02.Refactor.sln
+```
 
-> *Lưu ý:* Chụp màn hình kết quả lệnh `dotnet run --project Ch01.Console` và lưu thành `docs/demo-ch01.png` trước khi mở Pull Request.
+Kết quả mong đợi: `0 Warning(s), 0 Error(s)`, `Total tests: 12, Passed: 12, Failed: 0, Skipped: 0` (phủ `Club.Create`, biên `HasRoom` ở `0/49/50`, `Event.Register` mới & trùng, `Event.CheckIn` hợp lệ & chưa đăng ký).
 
-Luồng demo trong `Program.cs` thực hiện đủ 7 bước:
-1. Tạo CLB `Tech Club`.
-2. Tạo 3 thành viên và thêm vào CLB.
-3. Tạo sự kiện `Workshop AI` (sức chứa 50, trực tiếp).
-4. 2 thành viên đăng ký (kiểm tra `HasCapacity`) và `Confirm()`.
-5. 1 thành viên check-in bằng `CheckInMethod.QrCode`.
-6. In báo cáo tham dự (số đăng ký / sức chứa, số check-in, trạng thái từng người).
-7. Demo vi phạm luật nghiệp vụ (`Cancel()` rồi gọi lại `Confirm()`), bắt đúng `InvalidOperationException`.
+---
+
+## Các chương trước
+
+- **Ch01 (`Ch01.Console.sln`):** Mô hình hóa domain 5 entity (`Member`, `Club`, `Event`, `Registration`, `CheckIn`) và demo console. Tài liệu: [docs/user-stories.md](docs/user-stories.md), [docs/class-diagram.md](docs/class-diagram.md).
