@@ -62,7 +62,49 @@ public class EduHubDbContext(DbContextOptions<EduHubDbContext> options) : DbCont
         });
     }
 
-    // TODO [Nhiệm vụ 1b] SeedAsync sẽ được hoàn thiện ở Bước 3.
-    public Task SeedAsync(CancellationToken ct = default)
-        => throw new NotImplementedException("TODO: seed dữ liệu mẫu");
+    /// <summary>Tạo dữ liệu mẫu idempotent: 3 CLB, 2 sự kiện (1 sự kiện sức chứa 2 để demo đầy), 3 thành viên SV001–SV003.</summary>
+    public async Task SeedAsync(CancellationToken ct = default)
+    {
+        if (await Clubs.AnyAsync(ct))
+        {
+            return;
+        }
+
+        var clubs = new[]
+        {
+            Club.Create("CLB Lập trình", "Sinh hoạt lập trình, thi đấu thuật toán"),
+            Club.Create("CLB Trí tuệ nhân tạo", "Học máy, dữ liệu và ứng dụng AI"),
+            Club.Create("CLB An toàn thông tin", "CTF, bảo mật ứng dụng web")
+        };
+
+        var events = new[]
+        {
+            Event.Create(
+                "Workshop .NET 10",
+                clubs[0].Id,
+                DateTime.UtcNow.AddDays(14),
+                capacity: 100,
+                description: "Thực hành Clean Architecture và EF Core",
+                location: "Phòng A101"),
+            Event.Create(
+                "Hackathon nhỏ",
+                clubs[1].Id,
+                DateTime.UtcNow.AddDays(30),
+                capacity: 2,
+                description: "Mini hackathon 2 chỗ để kiểm thử trường hợp đầy",
+                location: "Phòng Lab 2")
+        };
+
+        var members = new[]
+        {
+            Member.Create("SV001", "Nguyễn Văn An", "sv001@dthu.edu.vn"),
+            Member.Create("SV002", "Trần Thị Bình", "sv002@dthu.edu.vn"),
+            Member.Create("SV003", "Lê Hoàng Chi", "sv003@dthu.edu.vn")
+        };
+
+        Clubs.AddRange(clubs);
+        Events.AddRange(events);
+        Members.AddRange(members);
+        await SaveChangesAsync(ct);
+    }
 }
