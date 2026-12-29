@@ -11,6 +11,7 @@ public interface IQrTokenService
 {
     /// <summary>Tạo payload QR (HMAC) chứa eventId + issuedAt, sống 15 phút.</summary>
     QrPayload Generate(Guid eventId);
+
     /// <summary>Kiểm tra chữ ký + hạn; trả eventId trong payload nếu hợp lệ.</summary>
     QrValidation Validate(string payload, out Guid eventId);
 }
@@ -31,13 +32,40 @@ public class CheckInService(IQrTokenService qr, ICheckInRepository repo, TimePro
 {
     public QrPayload GenerateQr(Guid eventId) => qr.Generate(eventId);
 
-    public async Task<CheckInResult> CheckInAsync(Guid memberId, Guid eventId, string qrPayload, CancellationToken ct = default)
+    public async Task<CheckInResult> CheckInAsync(
+        Guid memberId, Guid eventId, string qrPayload, CancellationToken ct = default)
     {
-        // TODO 4.7: sự kiện không tồn tại => EventNotFound
-        // TODO 4.8: qr.Validate(...): Expired => ExpiredQr; không Valid HOẶC eventId trong QR khác eventId đang check-in => InvalidQr
-        // TODO 4.9: tìm đăng ký của member; không có hoặc đã Cancelled => NotRegistered
-        // TODO 4.10: đã check-in rồi => AlreadyCheckedIn
-        // TODO 4.11: tạo CheckIn.CreateForRegistration(reg.Id), gọi Verify(clock.GetUtcNow().UtcDateTime), lưu, trả Success
-        throw new NotImplementedException();
+        if (!await repo.EventExistsAsync(eventId, ct))
+        {
+            return new CheckInResult(CheckInOutcome.EventNotFound);
+        }
+
+        var check = qr.Validate(qrPayload, out var qrEventId);
+        if (check == QrValidation.Expired)
+        {
+            return new CheckInResult(CheckInOutcome.ExpiredQr);
+        }
+
+        if (check != QrValidation.Valid || qrEventId != eventId)
+        {
+            return new CheckInResult(CheckInOutcome.InvalidQr);
+        }
+
+        var registration = await repo.FindRegistrationAsync(memberId, eventId, ct);
+        if (registration is null || registration.Status == "Cancelled")
+        {
+            return new CheckInResult(CheckInOutcome.NotRegistered);
+        }
+
+        if (await repo.CheckInExistsAsync(registration.Id, ct))
+        {
+            return new CheckInResult(CheckInOutcome.AlreadyCheckedIn);
+        }
+
+        var checkIn = CheckIn.CreateForRegistration(registration.Id);
+        checkIn.Verify(clock.GetUtcNow().UtcDateTime);
+        await repo.AddAsync(checkIn, ct);
+
+        return new CheckInResult(CheckInOutcome.Success, checkIn.CheckedInAt);
     }
 }
