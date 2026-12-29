@@ -5,24 +5,39 @@ using Microsoft.Extensions.Logging;
 
 namespace EduHub.Application.Registrations;
 
-public class GetEventRegistrationsQueryHandler(IEventRepository events, IRegistrationRepository registrations)
+public class GetEventRegistrationsQueryHandler(
+    IEventRepository events,
+    IRegistrationRepository registrations)
 {
-    public async Task<IReadOnlyList<RegistrationMemberDto>> HandleAsync(Guid eventId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RegistrationMemberDto>> HandleAsync(
+        Guid eventId, CancellationToken ct = default)
     {
         if (await events.GetByIdAsync(eventId, ct) is null)
+        {
             throw new NotFoundException("Sự kiện không tồn tại.");
+        }
+
         var list = await registrations.GetByEventAsync(eventId, ct);
         return list.Select(x => x.ToDto()).ToList();
     }
 }
 
-public class CancelRegistrationCommandHandler(IRegistrationRepository registrations, IUnitOfWork uow,
+/// <summary>Hủy phiếu đăng ký bằng cách đổi Status sang Cancelled (không xóa dòng).</summary>
+public class CancelRegistrationCommandHandler(
+    IRegistrationRepository registrations,
+    IUnitOfWork uow,
     ILogger<CancelRegistrationCommandHandler> logger)
 {
-    public Task HandleAsync(Guid eventId, Guid registrationId, CancellationToken ct = default)
+    public async Task HandleAsync(Guid eventId, Guid registrationId, CancellationToken ct = default)
     {
-        // TODO [Nhiệm vụ 4] registrations.GetAsync (không có thì NotFoundException), reg.Cancel(), SaveChangesAsync, LogInformation.
-        //  Hủy = đổi Status sang Cancelled, không xóa dòng.
-        throw new NotImplementedException();
+        var registration = await registrations.GetAsync(eventId, registrationId, ct)
+            ?? throw new NotFoundException("Phiếu đăng ký không tồn tại.");
+
+        registration.Cancel();
+        await uow.SaveChangesAsync(ct);
+
+        logger.LogInformation(
+            "Đã hủy phiếu đăng ký {RegistrationId} của sự kiện {EventId}",
+            registrationId, eventId);
     }
 }
