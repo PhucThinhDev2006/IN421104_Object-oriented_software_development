@@ -1,18 +1,64 @@
+using EduHub.Application.Registrations;
+using EduHub.Domain.Entities;
+using EduHub.Domain.Interfaces;
+using Moq;
+
 namespace EduHub.Tests.Registrations;
 
 public class RegisterForEventTests
 {
-    // TODO: Register_WhenEventNotFull_CreatesRegistration
-    [Fact(Skip = "TODO: viết test")]
-    public void Register_WhenEventNotFull_CreatesRegistration() { }
+    private readonly Mock<IEventRepository> _events = new();
+    private readonly Mock<IRegistrationRepository> _regs = new();
+    private readonly Event _event = Event.Create("Workshop", Guid.NewGuid(), DateTime.UtcNow.AddDays(7), capacity: 2);
 
-    // TODO: Register_WhenEventFull_ThrowsException
-    //       - Setup CountByEventAsync trả đúng bằng Capacity
-    [Fact(Skip = "TODO: viết test")]
-    public void Register_WhenEventFull_ThrowsException() { }
+    public RegisterForEventTests()
+        => _events.Setup(e => e.GetByIdAsync(_event.Id, default)).ReturnsAsync(_event);
 
-    // TODO: Register_Duplicate_ThrowsException
-    //       - Setup ExistsAsync trả true
-    [Fact(Skip = "TODO: viết test")]
-    public void Register_Duplicate_ThrowsException() { }
+    private RegisterForEventCommandHandler Handler() => new(_events.Object, _regs.Object);
+
+    [Fact]
+    public async Task Register_WhenEventNotFull_CreatesRegistration()
+    {
+        // Arrange
+        var memberId = Guid.NewGuid();
+        _regs.Setup(r => r.ExistsAsync(_event.Id, memberId, default)).ReturnsAsync(false);
+        _regs.Setup(r => r.CountByEventAsync(_event.Id, default)).ReturnsAsync(1);
+        var command = new RegisterForEventCommand(_event.Id, memberId);
+
+        // Act
+        var reg = await Handler().HandleAsync(command);
+
+        // Assert
+        Assert.Equal(_event.Id, reg.EventId);
+        Assert.Equal(memberId, reg.MemberId);
+        Assert.Equal("Confirmed", reg.Status);
+        _regs.Verify(r => r.AddAsync(reg, default), Times.Once);
+    }
+
+    [Fact]
+    public async Task Register_WhenEventFull_ThrowsException()
+    {
+        // Arrange
+        var memberId = Guid.NewGuid();
+        _regs.Setup(r => r.ExistsAsync(_event.Id, memberId, default)).ReturnsAsync(false);
+        _regs.Setup(r => r.CountByEventAsync(_event.Id, default)).ReturnsAsync(_event.Capacity);
+        var command = new RegisterForEventCommand(_event.Id, memberId);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Handler().HandleAsync(command));
+        _regs.Verify(r => r.AddAsync(It.IsAny<Registration>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task Register_Duplicate_ThrowsException()
+    {
+        // Arrange
+        var memberId = Guid.NewGuid();
+        _regs.Setup(r => r.ExistsAsync(_event.Id, memberId, default)).ReturnsAsync(true);
+        var command = new RegisterForEventCommand(_event.Id, memberId);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Handler().HandleAsync(command));
+        _regs.Verify(r => r.AddAsync(It.IsAny<Registration>(), default), Times.Never);
+    }
 }
