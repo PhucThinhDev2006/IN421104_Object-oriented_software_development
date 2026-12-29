@@ -1,6 +1,7 @@
 using System.Text;
 using EduHub.Ch02.Logging;
 using EduHub.Ch02.Notifications;
+using EduHub.Ch02.Patterns.Strategies;
 using EduHub.Ch02.Repositories;
 using EduHub.Ch02.Services;
 
@@ -33,11 +34,14 @@ eventService.Register(ev.Id, memberA.Id);
 eventService.Register(ev.Id, memberB.Id);
 eventService.CheckIn(ev.Id, memberA.Id);
 
-foreach (var stat in reportService.CollectStats())
-{
-    Console.WriteLine(
-        $"Club: {stat.ClubName} | Members: {stat.Members} | Events: {stat.Events} | Registered: {stat.Registered} | CheckedIn: {stat.CheckedIn}");
-}
+IReportStrategy consoleStrategy = new ConsoleReportStrategy();
+IReportStrategy csvStrategy = new CsvReportStrategy();
+
+Console.WriteLine($"\n--- Demo Strategy: báo cáo {consoleStrategy.Name} ---");
+Console.WriteLine(reportService.Generate(consoleStrategy));
+
+Console.WriteLine($"\n--- Demo Strategy: báo cáo {csvStrategy.Name} ---");
+Console.WriteLine(reportService.Generate(csvStrategy));
 
 Console.WriteLine("\n--- Demo Factory: gửi thử qua tất cả kênh thông báo ---");
 foreach (var channel in Enum.GetValues<NotificationChannel>())

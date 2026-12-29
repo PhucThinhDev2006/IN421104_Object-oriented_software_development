@@ -1,3 +1,4 @@
+using EduHub.Ch02.Patterns.Strategies;
 using EduHub.Ch02.Repositories;
 
 namespace EduHub.Ch02.Services;
@@ -41,5 +42,12 @@ public class ReportService
         }
 
         return stats.AsReadOnly();
+    }
+
+    /// <summary>Xuất báo cáo theo chiến lược định dạng do nơi gọi truyền vào (OCP / Strategy).</summary>
+    public string Generate(IReportStrategy strategy)
+    {
+        ArgumentNullException.ThrowIfNull(strategy);
+        return strategy.Render(CollectStats());
     }
 }
