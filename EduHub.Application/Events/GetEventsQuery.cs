@@ -4,13 +4,16 @@ using EduHub.Domain.Abstractions;
 
 namespace EduHub.Application.Events;
 
+/// <summary>Truy vấn danh sách sự kiện có lọc theo CLB, từ khóa và phân trang.</summary>
 public record GetEventsQuery(Guid? ClubId = null, string? Search = null, int Page = 1, int PageSize = 10);
 
+/// <summary>Handler truy vấn sự kiện có phân trang trong SQL.</summary>
 public class GetEventsQueryHandler(IEventRepository events)
 {
-    public Task<PagedResult<EventDto>> HandleAsync(GetEventsQuery query, CancellationToken ct = default)
+    public async Task<PagedResult<EventDto>> HandleAsync(GetEventsQuery query, CancellationToken ct = default)
     {
-        // TODO [Nhiệm vụ 3] Giống ClubService.SearchAsync: PageRequest.Of -> events.SearchAsync -> map sang EventDto.
-        throw new NotImplementedException();
+        var paging = PageRequest.Of(query.Page, query.PageSize);
+        var (items, total) = await events.SearchAsync(query.ClubId, query.Search, paging.Skip, paging.PageSize, ct);
+        return new PagedResult<EventDto>(items.Select(e => e.ToDto()).ToList(), total, paging.Page, paging.PageSize);
     }
 }
