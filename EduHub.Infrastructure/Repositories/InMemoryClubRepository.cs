@@ -9,36 +9,71 @@ namespace EduHub.Infrastructure.Repositories;
 /// </summary>
 public class InMemoryClubRepository : IClubRepository
 {
-    // static: repository đăng ký Scoped (mỗi request một bản mới) nhưng dữ liệu phải sống suốt vòng đời ứng dụng.
+    // static + lock: repository đăng ký Scoped nhưng dữ liệu phải sống suốt vòng đời ứng dụng và an toàn đa luồng.
     private static readonly List<Club> _clubs = new();
+    private static readonly object _lock = new();
 
+    /// <inheritdoc />
     public Task<IEnumerable<Club>> GetAllAsync(CancellationToken ct = default)
     {
-        // TODO 1a: trả về bản sao danh sách _clubs (dùng Task.FromResult)
-        throw new NotImplementedException();
+        lock (_lock)
+        {
+            return Task.FromResult<IEnumerable<Club>>(_clubs.ToList());
+        }
     }
 
+    /// <inheritdoc />
     public Task<Club?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
-        // TODO 1b: tìm club theo Id; không thấy thì trả null, KHÔNG throw
-        throw new NotImplementedException();
+        lock (_lock)
+        {
+            return Task.FromResult(_clubs.FirstOrDefault(c => c.Id == id));
+        }
     }
 
+    /// <inheritdoc />
     public Task AddAsync(Club club, CancellationToken ct = default)
     {
-        // TODO 1c: thêm club vào _clubs
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(club);
+
+        lock (_lock)
+        {
+            _clubs.Add(club);
+        }
+
+        return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
     public Task UpdateAsync(Club club, CancellationToken ct = default)
     {
-        // TODO 1d: tìm club cũ theo Id và thay bằng club mới; không thấy thì throw KeyNotFoundException
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(club);
+
+        lock (_lock)
+        {
+            var index = _clubs.FindIndex(c => c.Id == club.Id);
+            if (index < 0)
+            {
+                throw new KeyNotFoundException($"Không tìm thấy câu lạc bộ {club.Id}.");
+            }
+
+            _clubs[index] = club;
+        }
+
+        return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
     public Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
-        // TODO 1e: xoá club theo Id; không thấy thì throw KeyNotFoundException
-        throw new NotImplementedException();
+        lock (_lock)
+        {
+            var club = _clubs.FirstOrDefault(c => c.Id == id)
+                ?? throw new KeyNotFoundException($"Không tìm thấy câu lạc bộ {id}.");
+
+            _clubs.Remove(club);
+        }
+
+        return Task.CompletedTask;
     }
 }
