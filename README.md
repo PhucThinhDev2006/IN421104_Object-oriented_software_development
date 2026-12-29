@@ -18,14 +18,37 @@ Dự án xuyên suốt **EduHub** của học phần **IN4211 · Phát triển p
 - **Một lý do giữ:** Tách lớp `Application` hoàn toàn khỏi EF Core — handler vẫn lưu tất cả thay đổi trong một transaction (`SaveChangesAsync` đúng 1 lần) và có thể mock `IUnitOfWork` bằng Moq mà không phải tham chiếu `Microsoft.EntityFrameworkCore`.
 - **Một lý do bỏ:** Trong nhóm/dự án nhỏ chấp nhận để `Application` biết `DbContext` (hoặc `IApplicationDbContext`), lớp `EfUnitOfWork` trở thành một wrapper mỏng không thêm logic mới.
 
+## Bản đồ API (Ch04)
+
+| Nhóm | Endpoint | Mô tả | Status codes |
+|---|---|---|---|
+| **Clubs** | `GET /api/clubs?search=&page=&pageSize=` | Tìm kiếm & phân trang CLB | `200` |
+| | `GET /api/clubs/{id}` | Chi tiết CLB | `200 / 404` |
+| | `POST /api/clubs` | Tạo CLB | `201 / 400` |
+| | `PUT /api/clubs/{id}` | Cập nhật CLB | `200 / 400 / 404` |
+| | `DELETE /api/clubs/{id}` | Xoá CLB (cascade xoá Event) | `204 / 404` |
+| **Events** | `GET /api/events?clubId=&search=&page=&pageSize=` | Lọc, tìm kiếm & phân trang sự kiện | `200` |
+| | `GET /api/events/{id}` | Chi tiết sự kiện | `200 / 404` |
+| | `POST /api/events` | Tạo sự kiện (kiểm CLB tồn tại, `[FutureDate]`, `Capacity > 0`) | `201 / 400` |
+| | `PUT /api/events/{id}` | Cập nhật sự kiện (không giảm `Capacity` < số đang đăng ký) | `200 / 400 / 404` |
+| | `DELETE /api/events/{id}` | Xoá sự kiện | `204 / 404` |
+| **Registrations** | `POST /api/events/{eventId}/registrations` | Đăng ký theo thứ tự `404 → 404 → 409 → 400 → 201` | `201 / 400 / 404 / 409` |
+| | `GET /api/events/{eventId}/registrations` | Danh sách thành viên đã đăng ký | `200 / 404` |
+| | `DELETE /api/events/{eventId}/registrations/{registrationId}` | Huỷ đăng ký (`Status = "Cancelled"`, không xoá dòng) | `204 / 404` |
+| **Reports (Dapper)** | `GET /api/reports/events?minRegistered=0` | Báo cáo lượt đăng ký còn hiệu lực (SQL thuần `LEFT JOIN` + `GROUP BY` + tham số) | `200` |
+
 ## Cách chạy
 
 ```bash
-# 1. Bật PostgreSQL 16 (nếu cổng 5432 hoặc 5433 bị chiếm trên Windows, đổi sang cổng trống ví dụ DB_PORT=5434)
+# 1. Bật PostgreSQL 16
+# Lưu ý trên Windows: nếu cổng 5432/5433 bị chiếm bởi PostgreSQL cài sẵn, đặt cổng trống (ví dụ DB_PORT=5434)
+# và truyền biến môi trường ConnectionStrings__DefaultConnection tương ứng.
+$env:DB_PORT="5434"
 docker compose up -d
 docker compose ps
 
-# 2. Áp migration (API ở Development cũng tự migrate và SeedAsync khi khởi động)
+# 2. Áp migration (API ở môi trường Development cũng tự migrate và SeedAsync khi khởi động)
+$env:ConnectionStrings__DefaultConnection="Host=localhost;Port=5434;Database=eduhub;Username=postgres;Password=secret"
 dotnet ef database update --project EduHub.Infrastructure --startup-project EduHub.API
 
 # 3. Chạy API (Swagger UI: http://localhost:5000/swagger)
@@ -38,6 +61,17 @@ dotnet run --project EduHub.API --urls http://localhost:5000
 dotnet build EduHub.sln
 dotnet test EduHub.sln
 ```
+
+Kết quả mong đợi: `0 Warning(s), 0 Error(s)`, `Passed: 6, Failed: 0, Skipped: 0, Total: 6`.
+
+## Kịch bản demo 6 bước (trên Swagger / Postman)
+
+1. Đăng ký `SV001` vào **Hackathon nhỏ** (`capacity = 2`) → `201 Created`.
+2. Đăng ký lại `SV001` → `409 Conflict` (`application/problem+json` + `traceId`).
+3. Đăng ký `SV002` → `201 Created`.
+4. Đăng ký `SV003` → `400 Bad Request` (`"Sự kiện đã đạt giới hạn."`).
+5. Gọi `GET /api/reports/events?minRegistered=0` → `Hackathon nhỏ` (`registered: 2, fillRate: 100`), `Workshop .NET 10` (`registered: 0, fillRate: 0`).
+6. Xem log Serilog trên console: có dòng `WRN` cho lỗi nghiệp vụ và `INF HTTP ... responded ...` cho từng request.
 
 ## Các chương trước
 
