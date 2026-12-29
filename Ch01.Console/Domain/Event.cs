@@ -22,6 +22,7 @@ public class Event
     {
         Id = Guid.NewGuid();
         ClubId = clubId;
+        Title =title;
         Date = date;
         Capacity = capacity;
         IsOnline = isOnline;
