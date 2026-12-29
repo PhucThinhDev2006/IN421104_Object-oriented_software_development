@@ -14,7 +14,7 @@ Console.OutputEncoding = Encoding.UTF8;
 IAppLogger logger = new ConsoleLogger();
 INotificationServiceFactory notificationFactory = new NotificationServiceFactory();
 INotificationService notifier = notificationFactory.Create(NotificationChannel.Email);
-IClubRepository clubRepo = new InMemoryClubRepository();
+IClubRepository clubRepo = new LoggingClubRepository(new InMemoryClubRepository(), logger);
 IMemberRepository memberRepo = new InMemoryMemberRepository();
 IEventRepository eventRepo = new InMemoryEventRepository();
 
