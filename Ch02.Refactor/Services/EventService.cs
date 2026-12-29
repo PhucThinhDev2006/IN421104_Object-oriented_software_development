@@ -1,32 +1,44 @@
 using EduHub.Ch02.Domain;
-using EduHub.Ch02.Logging;
+using EduHub.Ch02.Patterns.Observers;
 using EduHub.Ch02.Repositories;
 
 namespace EduHub.Ch02.Services;
 
-/// <summary>Điều phối các nghiệp vụ tạo sự kiện, đăng ký và điểm danh.</summary>
+/// <summary>Điều phối các nghiệp vụ tạo sự kiện, đăng ký, điểm danh và phát tín hiệu Observer.</summary>
 public class EventService
 {
     private readonly IClubRepository _clubs;
     private readonly IEventRepository _events;
-    private readonly IAppLogger _logger;
+    private readonly List<IEventObserver> _observers = new();
 
-    /// <summary>Khởi tạo EventService với các phụ thuộc truyền qua constructor (DIP).</summary>
-    public EventService(
-        IClubRepository clubs,
-        IEventRepository events,
-        IAppLogger logger)
+    /// <summary>Khởi tạo EventService với các repository cần thiết (DIP).</summary>
+    public EventService(IClubRepository clubs, IEventRepository events)
     {
         ArgumentNullException.ThrowIfNull(clubs);
         ArgumentNullException.ThrowIfNull(events);
-        ArgumentNullException.ThrowIfNull(logger);
 
         _clubs = clubs;
         _events = events;
-        _logger = logger;
     }
 
-    /// <summary>Tạo mới một sự kiện thuộc CLB.</summary>
+    /// <summary>Đăng ký một observer lắng nghe sự kiện mới.</summary>
+    public void Subscribe(IEventObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        if (!_observers.Contains(observer))
+        {
+            _observers.Add(observer);
+        }
+    }
+
+    /// <summary>Hủy đăng ký một observer.</summary>
+    public void Unsubscribe(IEventObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        _observers.Remove(observer);
+    }
+
+    /// <summary>Tạo mới sự kiện thuộc CLB và báo cho mọi observer đã đăng ký.</summary>
     /// <exception cref="InvalidOperationException">Ném ra khi không tìm thấy CLB.</exception>
     public Event CreateEvent(Guid clubId, string title, DateTime date)
     {
@@ -42,7 +54,13 @@ public class EventService
         };
 
         _events.Add(ev);
-        _logger.Info($"Event created: '{ev.Title}' ({club.Name})");
+
+        // Duyệt trên bản sao để an toàn nếu observer tự gọi Unsubscribe trong lúc nhận tin.
+        foreach (var observer in _observers.ToList())
+        {
+            observer.OnEventCreated(ev, club);
+        }
+
         return ev;
     }
 

@@ -1,6 +1,7 @@
 using System.Text;
 using EduHub.Ch02.Logging;
 using EduHub.Ch02.Notifications;
+using EduHub.Ch02.Patterns.Observers;
 using EduHub.Ch02.Patterns.Strategies;
 using EduHub.Ch02.Repositories;
 using EduHub.Ch02.Services;
@@ -20,7 +21,9 @@ IMemberRepository memberRepo = new InMemoryMemberRepository();
 IEventRepository eventRepo = new InMemoryEventRepository();
 
 var clubService = new ClubService(clubRepo, memberRepo, logger, notifier);
-var eventService = new EventService(clubRepo, eventRepo, logger);
+var eventService = new EventService(clubRepo, eventRepo);
+eventService.Subscribe(new LogNotifier(logger));
+eventService.Subscribe(new EmailNotifier(memberRepo, notifier));
 var reportService = new ReportService(clubRepo, memberRepo, eventRepo);
 
 Console.WriteLine("=== EduHub Ch02 — Refactored with SOLID ===");
