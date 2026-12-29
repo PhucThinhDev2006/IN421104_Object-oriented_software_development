@@ -12,7 +12,8 @@ using EduHub.Ch02.Services;
 Console.OutputEncoding = Encoding.UTF8;
 
 IAppLogger logger = new ConsoleLogger();
-INotificationService notifier = new EmailNotificationService();
+INotificationServiceFactory notificationFactory = new NotificationServiceFactory();
+INotificationService notifier = notificationFactory.Create(NotificationChannel.Email);
 IClubRepository clubRepo = new InMemoryClubRepository();
 IMemberRepository memberRepo = new InMemoryMemberRepository();
 IEventRepository eventRepo = new InMemoryEventRepository();
@@ -36,4 +37,10 @@ foreach (var stat in reportService.CollectStats())
 {
     Console.WriteLine(
         $"Club: {stat.ClubName} | Members: {stat.Members} | Events: {stat.Events} | Registered: {stat.Registered} | CheckedIn: {stat.CheckedIn}");
+}
+
+Console.WriteLine("\n--- Demo Factory: gửi thử qua tất cả kênh thông báo ---");
+foreach (var channel in Enum.GetValues<NotificationChannel>())
+{
+    notificationFactory.Create(channel).Send("a@student.dthu.edu.vn", $"Thử kênh {channel}");
 }
