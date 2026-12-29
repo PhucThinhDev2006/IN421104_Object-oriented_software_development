@@ -1,44 +1,66 @@
-# Ch01 — Phân tích yêu cầu và Domain Modeling EduHub (starter)
+# EduHub — Ch01: Phân tích yêu cầu và Domain Modeling
 
-Bài tập chương 1 của IN4211, chấm theo HĐ1.3 (bài tập chương). Liên quan CLO1, CLO4, CLO5.
-Đề bài đầy đủ và rubric: `../de-bai.html`, `../rubric.html`.
+Bài tập Chương 1 học phần **IN4211 · Phát triển phần mềm hướng đối tượng** (HĐ1.3 — CLO1, CLO4, CLO5).
 
-## Cần làm
+- **Sinh viên:** Nguyễn Huỳnh Phúc Thịnh
+- **MSSV:** `0024417329`
+- **Nhánh nộp bài:** `ch01/0024417329`
+- **Nền tảng:** .NET 10 (`net10.0`), C#, Nullable enabled
 
-1. `docs/user-stories.md`: viết ít nhất 5 User Story, mỗi story có ít nhất 2 tiêu chí nghiệm thu, đủ 3 vai trò.
-2. `docs/class-diagram.md`: vẽ sơ đồ lớp sơ bộ của 5 class (thuộc tính, khoá ngoại, bội số quan hệ).
-3. `Ch01.Console/Domain/`: hoàn thiện 5 class `Member`, `Club`, `Event`, `Registration`, `CheckIn`
-   theo các đoạn `// TODO` (private set, constructor private, factory `Create(...)`, ít nhất một method hành vi).
-4. `Ch01.Console/Program.cs`: viết demo luồng tạo CLB, thêm thành viên, tạo sự kiện, đăng ký, xác nhận, check-in, báo cáo tham dự.
-5. Nộp bài bằng Pull Request (xem mục Nộp bài).
+## Thiết kế domain (5 class chính)
 
-Starter là bộ khung tuỳ chọn: bạn có thể tự tạo solution từ đầu với cấu trúc `Domain/` như đề bài.
+Tất cả entity đều tuân thủ **đóng gói (Encapsulation)**: thuộc tính dùng `private set`, constructor `private`, khởi tạo thông qua static factory `Create(...)` có kiểm tra dữ liệu, không dùng magic string (dùng hằng số `RegistrationStatus` và `CheckInMethod`).
 
-## Chạy và build
+| Class | Vai trò | Thuộc tính chính | Luật nghiệp vụ & hành vi |
+|---|---|---|---|
+| `Member` | Thành viên sinh viên | `Id`, `Name`, `Email`, `StudentCode`, `JoinedAt` | `Create()` kiểm tên/MSSV không trống, email chứa `'@'` (trim + chữ thường); `IsActive()`, `ToString()` |
+| `Club` | Câu lạc bộ sinh viên | `Id`, `Name`, `Description`, `CreatedAt`, `Members` (`IReadOnlyList<Member>`) | `Create()` kiểm tên không trống; `AddMember()` chặn `null` và trùng `Id`; `MemberCount()` |
+| `Event` | Sự kiện do CLB tổ chức | `Id`, `ClubId` (FK), `Title`, `Date`, `Capacity`, `IsOnline` | `Create()` kiểm tiêu đề không trống (`ArgumentException`), `capacity > 0` (`ArgumentOutOfRangeException`); `HasCapacity()` kiểm `< Capacity` |
+| `Registration` | Phiếu đăng ký (bảng nối M:N) | `Id`, `MemberId` (FK), `EventId` (FK), `RegisteredAt`, `Status` | Dùng hằng số `RegistrationStatus` (`Pending`, `Confirmed`, `Cancelled`); `Confirm()` chỉ từ `Pending`; `Cancel()` chặn khi đã `Cancelled` |
+| `CheckIn` | Điểm danh thực tế (1–1) | `Id`, `RegistrationId` (FK), `CheckedInAt`, `Method` | Dùng hằng số `CheckInMethod` (`Manual`, `QrCode`); `Create()` chỉ cho phép khi `Registration.Status == Confirmed` và chỉ lưu `registration.Id`; `Summary()` |
+
+## Tài liệu phân tích & thiết kế
+
+- [User Stories (7 story, 3 vai trò)](docs/user-stories.md)
+- [Sơ đồ lớp sơ bộ (Mermaid)](docs/class-diagram.md)
+
+## Cấu trúc dự án
+
+```text
+├── Ch01.Console.sln
+├── Ch01.Console/
+│   ├── Ch01.Console.csproj
+│   ├── Program.cs
+│   └── Domain/
+│       ├── Member.cs
+│       ├── Club.cs
+│       ├── Event.cs
+│       ├── Registration.cs
+│       └── CheckIn.cs
+├── docs/
+│   ├── user-stories.md
+│   └── class-diagram.md
+└── README.md
+```
+
+## Cách build và chạy
 
 ```bash
 dotnet build Ch01.Console.sln
 dotnet run --project Ch01.Console
 ```
 
-Starter build được ngay khi chưa làm (các class còn trống). Khi hoàn thành, chương trình phải in:
-thông tin thành viên, thông tin CLB, thông tin sự kiện (số đăng ký / sức chứa), thông tin check-in và báo cáo tham dự.
+## Kết quả chạy demo
 
-## Nộp bài
+![Kết quả chạy demo Ch01](docs/demo-ch01.png)
 
-```bash
-git switch -c ch01/<MSSV>
-git add .
-git commit -m "feat(domain): add Member and Club"
-git push -u origin ch01/<MSSV>
-```
+> *Lưu ý:* Chụp màn hình kết quả lệnh `dotnet run --project Ch01.Console` và lưu thành `docs/demo-ch01.png` trước khi mở Pull Request.
 
-Mở Pull Request về `main`, tag giảng viên, mô tả đủ what, why, how to test.
-Commit theo Conventional Commits (`type(scope): subject`), ít nhất 3 commit.
-
-## Tài liệu tham khảo
-
-- [C# classes](https://learn.microsoft.com/dotnet/csharp/fundamentals/types/classes)
-- [C# properties](https://learn.microsoft.com/dotnet/csharp/programming-guide/classes-and-structs/properties)
-- [C# constructors](https://learn.microsoft.com/dotnet/csharp/programming-guide/classes-and-structs/constructors)
-- [Conventional Commits](https://www.conventionalcommits.org/vi/v1.0.0/)
+Luồng demo trong `Program.cs` thực hiện đủ 7 bước:
+1. Tạo CLB `Tech Club`.
+2. Tạo 3 thành viên và thêm vào CLB.
+3. Tạo sự kiện `Workshop AI` (sức chứa 50, trực tiếp).
+4. 2 thành viên đăng ký (kiểm tra `HasCapacity`) và `Confirm()`.
+5. 1 thành viên check-in bằng `CheckInMethod.QrCode`.
+6. In báo cáo tham dự (số đăng ký / sức chứa, số check-in, trạng thái từng người).
+7. Demo vi phạm luật nghiệp vụ (`Cancel()` rồi gọi lại `Confirm()`), bắt đúng `InvalidOperationException`.
