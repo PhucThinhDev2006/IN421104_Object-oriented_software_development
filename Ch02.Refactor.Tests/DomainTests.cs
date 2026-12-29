@@ -7,15 +7,15 @@ namespace Ch02.Refactor.Tests;
 // Mỗi test chỉ kiểm tra MỘT hành vi. Đặt tên: TênMethod_TìnhHuống_KếtQuảMongĐợi.
 public class DomainTests
 {
-    // Test mẫu đã viết sẵn: chạy được ngay trên ClubManager hiện tại.
+    // Test mẫu đã viết sẵn: cập nhật từ ClubManager sang Club.Create sau khi tách service.
     [Fact]
     public void CreateClub_WithEmptyName_ThrowsArgumentException()
     {
         // Arrange
-        var manager = new ClubManager();
+        const string emptyName = "";
 
         // Act
-        var act = () => manager.CreateClub("", "mô tả", "p@gmail.com");
+        var act = () => Club.Create(emptyName, "mô tả");
 
         // Assert
         Assert.Throws<ArgumentException>(act);
