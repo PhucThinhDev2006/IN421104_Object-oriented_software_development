@@ -50,5 +50,5 @@ public class Event
     }
 
     // TODO: public bool HasCapacity(int registeredCount) — true nếu registeredCount < Capacity
-    public bool HasCapcity(int registeredCount) => registeredCount < Capacity;
+    public bool HasCapacity(int registeredCount) => registeredCount < Capacity;
 }

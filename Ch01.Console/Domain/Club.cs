@@ -49,5 +49,5 @@ public class Club
         _members.Add(member);
     }
     // TODO: public int MemberCount()
-    public int MembarCount() => _members.Count;
+    public int MemberCount() => _members.Count;
 }
